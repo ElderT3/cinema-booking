@@ -27,6 +27,7 @@ ALLOWED_HOSTS = []
 
 # Application definition
 
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
@@ -37,7 +38,10 @@ INSTALLED_APPS = [
 
     # Local applications
     'apps.halls.apps.HallsConfig',
+    'apps.movies.apps.MoviesConfig',
+    'apps.screenings.apps.ScreeningsConfig',
 ]
+
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
