@@ -12,6 +12,11 @@ from .models import Screening
 def validate_screening(screening):
     screening.full_clean()
 
+    if timezone.is_naive(screening.start_time):
+        raise ValidationError(
+            'Необходимо указать время с часовым поясом.'
+        )
+
     if screening.start_time <= timezone.now():
         raise ValidationError(
             'Время начала сеанса должно быть в будущем.'
@@ -37,7 +42,9 @@ def validate_screening(screening):
     ).select_related('movie')
 
     if screening.pk:
-        screenings = screenings.exclude(pk=screening.pk)
+        screenings = screenings.exclude(
+            pk=screening.pk
+        )
 
     for existing_screening in screenings:
         if existing_screening.end_time > screening.start_time:
@@ -45,6 +52,14 @@ def validate_screening(screening):
                 'Киносеанс пересекается с другим '
                 'сеансом в этом кинозале.'
             )
+
+
+def validate_screening_has_no_bookings(screening):
+    if screening.bookings.exists():
+        raise ValidationError(
+            'Нельзя изменить или удалить киносеанс, '
+            'для которого уже оформлены бронирования.'
+        )
 
 
 @transaction.atomic
@@ -90,6 +105,8 @@ def update_screening(screening_id, **screening_data):
         raise ValidationError(
             'Нельзя редактировать начавшийся сеанс.'
         )
+
+    validate_screening_has_no_bookings(screening)
 
     movie_id = screening_data.get(
         'movie_id', screening.movie_id
@@ -138,6 +155,8 @@ def delete_screening(screening_id):
             'Нельзя удалить начавшийся сеанс.'
         )
 
+    validate_screening_has_no_bookings(screening)
+
     screening.delete()
 
 
@@ -146,6 +165,9 @@ def set_screening_active(screening_id, is_active):
     screening = Screening.objects.select_for_update().get(
         pk=screening_id
     )
+
+    if not is_active:
+        validate_screening_has_no_bookings(screening)
 
     screening.movie = Movie.objects.select_for_update().get(
         pk=screening.movie_id

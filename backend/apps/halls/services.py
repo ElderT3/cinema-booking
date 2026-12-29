@@ -1,6 +1,7 @@
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from .models import Hall, Seat
 
@@ -13,6 +14,19 @@ def validate_hall_size(hall):
         raise ValidationError(
             f'В кинозале не может быть больше {MAX_HALL_SEATS} мест.'
         )
+
+
+def seat_has_current_bookings(seat):
+    now = timezone.now()
+
+    tickets = seat.tickets.select_related(
+        'screening__movie'
+    )
+
+    return any(
+        ticket.screening.end_time > now
+        for ticket in tickets
+    )
 
 
 @transaction.atomic
@@ -70,6 +84,14 @@ def resize_hall(hall_id, rows, seats_per_row):
     ]
 
     if seats_to_delete:
+        if Seat.objects.filter(
+            id__in=seats_to_delete,
+            tickets__isnull=False
+        ).exists():
+            raise ValidationError(
+                'Нельзя удалить места, на которые оформлены билеты.'
+            )
+
         Seat.objects.filter(
             id__in=seats_to_delete
         ).delete()
@@ -99,6 +121,7 @@ def update_seat(seat_id, seat_type=None, is_active=None):
     ).get(pk=seat_id)
 
     hall = Hall.objects.select_for_update().get(pk=hall_id)
+
     seat = Seat.objects.select_for_update().get(
         pk=seat_id,
         hall=hall
@@ -108,6 +131,23 @@ def update_seat(seat_id, seat_type=None, is_active=None):
         raise ValidationError(
             'Закройте продажу билетов перед настройкой мест.'
         )
+
+    type_changed = (
+        seat_type is not None
+        and seat_type != seat.seat_type
+    )
+
+    seat_disabled = (
+        is_active is False
+        and seat.is_active
+    )
+
+    if type_changed or seat_disabled:
+        if seat_has_current_bookings(seat):
+            raise ValidationError(
+                'Нельзя изменить категорию или отключить место, '
+                'на которое оформлены билеты на незавершённые сеансы.'
+            )
 
     if seat_type is not None:
         seat.seat_type = seat_type
